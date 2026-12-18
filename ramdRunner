@@ -39,27 +39,43 @@ AMINO_ACIDS = {
 }
 
 
+# Residue names of the bilayer, for --trajectory-drop lipid. lipid21 splits
+# POPC into three bonded residues (PA, PC, OL) and names cholesterol CHL.
+LIPID_NAMES = {"PA", "PC", "OL", "CHL", "POPC", "CHL1", "CHOL", "PE", "PS",
+               "PI", "PGR", "SA", "ST", "MY", "DHA", "SPM"}
+
+ION_NAMES = {"NA", "NA+", "CL", "CL-", "K", "K+", "MG", "MG2", "CA2", "ZN"}
+
+
 def protein_atom_indices(topology):
     return [atom.index for atom in topology.atoms()
             if atom.residue.name.strip().upper() in AMINO_ACIDS]
 
 
-def solute_atom_indices(topology):
-    """Everything except bulk solvent: receptor, ligand, cofactors, ions."""
+def solute_atom_indices(topology, drop=()):
+    """Everything except bulk solvent: receptor, ligand, cofactors, ions.
+
+    `drop` adds further residue names to leave out. In a bilayer the lipids
+    are not solvent by this definition, so they are written too -- 52,000 of
+    the 60,438 atoms retained for a CYP3A4 membrane system, which is seven
+    times the trajectory the egress analysis actually reads.
+    """
+    out = WATER_NAMES | {d.strip().upper() for d in drop}
     return [atom.index for atom in topology.atoms()
-            if atom.residue.name.strip().upper() not in WATER_NAMES]
+            if atom.residue.name.strip().upper() not in out]
 
 
-def write_solute_reference(prmtop_file, inpcrd_file, path):
+def write_solute_reference(prmtop_file, inpcrd_file, path, drop=()):
     """Write a topology matching the solute-only trajectory.
 
     A solute-only DCD has a different atom count from the full system, so it
     cannot be read against the original prmtop; this reference is what the
     trajectories should be loaded with.
     """
+    out = WATER_NAMES | {d.strip().upper() for d in drop}
     frame = mdtraj.load(inpcrd_file, top=prmtop_file)
     keep = [a.index for a in frame.topology.atoms
-            if a.residue.name.strip().upper() not in WATER_NAMES]
+            if a.residue.name.strip().upper() not in out]
     frame.atom_slice(keep).save_pdb(path)
     return len(keep)
 
@@ -196,6 +212,15 @@ def main():
                                 "written, which is far smaller and loses "
                                 "nothing for egress analysis; load those "
                                 "trajectories against solute_reference.pdb.")
+    argparser.add_argument("--trajectory-drop", dest="traj_drop", default="",
+                           type=str,
+                           help="Comma-separated residue names to leave out "
+                                "of the trajectory, on top of water. The word "
+                                "'lipid' expands to the lipid21 bilayer "
+                                "residues and 'ions' to the counter-ions. A "
+                                "membrane system is mostly bilayer, and the "
+                                "egress analysis reads only the receptor and "
+                                "the ligand.")
     argparser.add_argument("--trajectory-interval", dest="traj_interval",
                            default=500, type=int,
                            help="Steps between trajectory frames. Egress is "
@@ -223,12 +248,25 @@ def main():
                 "periodic image before the criterion could be met. Lower "
                 "-d, or resolvate the system with a larger box."
                 % (args.dissociation, buffer_width))
+    drop = set()
+    for word in args.traj_drop.split(","):
+        word = word.strip().upper()
+        if not word:
+            continue
+        elif word == "LIPID":
+            drop |= LIPID_NAMES
+        elif word == "IONS":
+            drop |= ION_NAMES
+        else:
+            drop.add(word)
+
     solute_indices = None
     if args.solute_only:
         reference = os.path.join(args.output, "solute_reference.pdb")
         prmtop = openmm_app.AmberPrmtopFile(args.prmtop)
-        solute_indices = solute_atom_indices(prmtop.topology)
-        n_solute = write_solute_reference(args.prmtop, args.inpcrd, reference)
+        solute_indices = solute_atom_indices(prmtop.topology, drop)
+        n_solute = write_solute_reference(args.prmtop, args.inpcrd, reference,
+                                          drop)
         print("solute-only trajectories: %d of %d atoms retained, "
               "load against %s"
               % (n_solute, prmtop.topology.getNumAtoms(), reference))

@@ -18,7 +18,7 @@ GaMD code lives separately in
 
 ## Requirements
 
-OpenMM (tested with 8.2, CUDA platform), numpy and mdtraj. Keep `ramd.py`
+OpenMM (tested with 8.2 and 8.5, CUDA platform), numpy and mdtraj. Keep `ramd.py`
 next to `ramdRunner`: Python puts the script's folder on the import path, so
 `python /path/to/ramdRunner ...` works from any directory.
 
@@ -32,6 +32,7 @@ usage: ramdRunner [-h] -l LIGAND [-f FORCE] [-n REPLICAS] [-m MAX_STEPS]
                   [--equilibrate EQUILIBRATE] [--seed SEED]
                   [--temperature TEMPERATURE] [--timestep TIMESTEP]
                   [--friction FRICTION] [--cutoff CUTOFF] [--full-system]
+                  [--trajectory-drop TRAJ_DROP]
                   [--trajectory-interval TRAJ_INTERVAL]
                   PRMTOP INPCRD
 
@@ -70,6 +71,11 @@ options:
   --cutoff              Nonbonded cutoff in nanometers.
   --full-system         Write every atom to the trajectory, water included.
                         By default only solute atoms are written.
+  --trajectory-drop     Further residue names to leave out of the
+                        trajectory, comma separated. `lipid` and `ions`
+                        expand to the standard sets. In a bilayer the lipids
+                        are not solvent by the default rule, so they are
+                        written unless dropped here.
   --trajectory-interval Steps between trajectory frames.
 ```
 
@@ -99,3 +105,59 @@ Run many seeds, e.g. as a SLURM array with `--seed $((11000 + SLURM_ARRAY_TASK_I
 
 The log prints one line per replica, for example
 `replica 1: EGRESS at 0.354 ns (176800 steps), 3 direction changes, 107 s wall`.
+
+## Choosing the force
+
+**The force does not transfer between environments.** It has to be calibrated
+for each one, by scanning until exit times fall in a usable range.
+
+In the CYP3A4 work this code was written for, erythromycin in water left
+reliably within 10 ns at 10 kcal/mol/Å. Rebuilding the same protein in a
+POPC/cholesterol bilayer and keeping that force gave **no egress at all**.
+Scanning the membrane system:
+
+| force (kcal/mol/Å) | exit time |
+|---|---|
+| 10 | no egress in 10 ns |
+| 13 | 8.78 ns |
+| 16 | 0.88 ns |
+| 20 | 0.45 ns |
+| 25 | 0.53, 0.72 ns |
+
+16 kcal/mol/Å — the NAMD default — reproduced the water regime on both exit
+time and the number of direction changes. These numbers are one protein and
+one ligand, and are offered as an illustration of the size of the effect, not
+as a recommendation to transfer.
+
+## Reproducibility
+
+Pass `--seed`; replica *i* uses `seed + i`, so a replica is identified by its
+seed and can be regenerated. This covers the direction sequence and the
+initial velocities.
+
+It does **not** make a GPU run bit-reproducible. Two runs at identical force
+and seed gave 0.53 and 0.72 ns — 35% apart — from GPU non-determinism alone.
+Treat single-replica differences below roughly that size as uninterpretable,
+and compare distributions over many replicas rather than individual
+trajectories.
+
+## Tests
+
+```bash
+pytest tests/
+```
+
+CPU only, no GPU, no topology files, under a second. They cover the two things
+that can go wrong silently and still produce plausible exit times: the force
+construction (magnitude, mass-weighted distribution, energy, unit conversion)
+and the direction-redraw rule. A unit slip or a redraw rule that stopped
+firing would both change every residence time without the run ever failing.
+
+## Citing
+
+See `CITATION.cff`. Please also cite the original method: Lüdemann, Lounnas &
+Wade, *J. Mol. Biol.* **303**, 797 (2000), developed on cytochrome P450cam.
+
+## Licence
+
+MIT. See `LICENSE`.

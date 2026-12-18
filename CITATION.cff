@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "ramd-openmm: Random Acceleration Molecular Dynamics for OpenMM"
+abstract: >-
+  A seeded, reproducible implementation of Random Acceleration Molecular
+  Dynamics (RAMD) for OpenMM, used to drive ligand egress from buried binding
+  sites and to estimate residence times from the distribution of exit times
+  over many independent replicas.
+authors:
+  - family-names: Boulaamane
+    given-names: Yassir
+license: MIT
+version: 1.0.0
+date-released: 2026-12-18
+keywords:
+  - molecular-dynamics
+  - openmm
+  - ligand-unbinding
+  - residence-time
+  - cytochrome-p450
+references:
+  - type: article
+    title: "Computational Studies of Ligand-Receptor Interactions in Protein Kinases"
+    authors:
+      - family-names: Luedemann
+        given-names: "Susanna K."
+      - family-names: Lounnas
+        given-names: Valere
+      - family-names: Wade
+        given-names: "Rebecca C."
+    journal: "Journal of Molecular Biology"
+    volume: 303
+    start: 797
+    year: 2000
+    notes: "Original RAMD method, developed on cytochrome P450cam."
