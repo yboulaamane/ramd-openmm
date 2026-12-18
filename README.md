@@ -131,15 +131,42 @@ as a recommendation to transfer.
 
 ## Reproducibility
 
-Pass `--seed`; replica *i* uses `seed + i`, so a replica is identified by its
-seed and can be regenerated. This covers the direction sequence and the
-initial velocities.
+Pass `--seed`; replica *i* uses `seed + i`. One seed fixes all three sources
+of randomness in a replica: the RAMD direction sequence, the initial
+velocities, and the Langevin thermostat. Without `--seed` a real seed is drawn
+per replica rather than falling back on a default, and either way the seed is
+printed in the log and written to `ramd_summary.txt`, so a replica can be
+identified after the fact.
 
-It does **not** make a GPU run bit-reproducible. Two runs at identical force
-and seed gave 0.53 and 0.72 ns — 35% apart — from GPU non-determinism alone.
-Treat single-replica differences below roughly that size as uninterpretable,
-and compare distributions over many replicas rather than individual
-trajectories.
+Seeding all three matters because OpenMM's own defaults pull in opposite
+directions. A seed of 0 is taken literally by
+`Context.setVelocitiesToTemperature`, so an unseeded run would start every
+replica from identical velocities; an integrator left at seed 0 instead draws
+a fresh one per `Context`, so its thermostat noise would differ between two
+runs that agreed on everything else.
+
+This still does **not** make a GPU run bit-reproducible: mixed precision and
+non-deterministic reductions remain. Two runs at matched force and seed gave
+0.53 and 0.72 ns, 35% apart — though that pair was measured before the
+integrator was seeded, so it conflates thermostat and GPU non-determinism and
+should be read as an upper bound on the latter. Either way, treat
+single-replica differences of that size as uninterpretable and compare
+distributions over many replicas rather than individual trajectories.
+
+## Known limitations
+
+**The dissociation criterion sees amino acids only.** Cofactors, lipids and
+ions are not part of the receptor selection, so a ligand can satisfy
+`--dissociation` while still buried — in a bilayer it may be 8 Å from the
+nearest protein atom and well inside the lipid. For membrane systems, decide
+egress from the trajectory with a criterion of your own rather than from the
+exit time this reports.
+
+**Centre-of-mass motion removal is left on.** `createSystem` adds a
+`CMMotionRemover` by default, so the net force applied to the ligand is
+balanced across the rest of the system each step. This is what keeps the box
+from accelerating, and over a solvated system the per-atom correction is
+negligible, but the ligand is not being pushed in isolation.
 
 ## Tests
 

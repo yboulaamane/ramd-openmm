@@ -299,3 +299,44 @@ def test_force_magnitude_is_applied_to_the_unit_direction():
     p = sim.context.parameters
     vector = np.array([p["fx"], p["fy"], p["fz"]])
     assert np.linalg.norm(vector) == pytest.approx(669.44)
+
+
+# --------------------------------------------------------------------------
+# seed resolution in the runner
+# --------------------------------------------------------------------------
+
+def _runner():
+    """Import ramdRunner.
+
+    It has no .py suffix, so the loader has to be named explicitly;
+    spec_from_file_location cannot infer one from the extension and returns
+    None.
+    """
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    path = os.path.join(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))), "ramdRunner")
+    loader = SourceFileLoader("ramdrunner", path)
+    spec = importlib.util.spec_from_loader("ramdrunner", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def test_explicit_seed_is_offset_by_replica():
+    runner = _runner()
+    assert runner.replica_seed(14000, 1) == 14001
+    assert runner.replica_seed(14000, 15) == 14015
+
+
+def test_unseeded_replicas_do_not_share_a_seed():
+    """Without --seed, each replica must still get its own real seed.
+
+    Falling back on 0 would be silently deterministic: OpenMM takes it
+    literally in setVelocitiesToTemperature, so every replica of an unseeded
+    run would start from the same velocities.
+    """
+    runner = _runner()
+    drawn = {runner.replica_seed(None, i) for i in range(1, 25)}
+    assert len(drawn) == 24
+    assert all(1 <= s < 2 ** 31 for s in drawn)

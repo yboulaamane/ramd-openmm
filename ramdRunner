@@ -80,8 +80,25 @@ def write_solute_reference(prmtop_file, inpcrd_file, path, drop=()):
     return len(keep)
 
 
+def replica_seed(base, replica):
+    """The seed identifying one replica.
+
+    An unseeded run still gets a real seed rather than falling back on a
+    default, because OpenMM's defaults pull in opposite directions: seed 0 is
+    taken literally by Context.setVelocitiesToTemperature, so every replica of
+    an unseeded run would start from identical velocities, while an integrator
+    left at seed 0 draws a fresh one per Context, so the thermostat noise
+    would not be reproducible even when the velocities were. Resolving the
+    seed here and applying it to both makes a replica regenerable.
+    """
+    if base is not None:
+        return base + replica
+    return int(np.random.default_rng().integers(1, 2 ** 31 - 1))
+
+
 def build_simulation(prmtop_file, inpcrd_file, ligand_selection, platform_name,
-                     device_index, temperature, timestep, friction, cutoff):
+                     device_index, temperature, timestep, friction, cutoff,
+                     seed):
     prmtop = openmm_app.AmberPrmtopFile(prmtop_file)
     inpcrd = openmm_app.AmberInpcrdFile(inpcrd_file)
 
@@ -104,6 +121,10 @@ def build_simulation(prmtop_file, inpcrd_file, ligand_selection, platform_name,
         temperature * unit.kelvin,
         friction / unit.picosecond,
         timestep * unit.picoseconds)
+    # Left unset, the integrator seed is 0, which OpenMM reads as "choose a
+    # fresh one for each Context": the thermostat noise would then differ
+    # between two runs given the same seed, positions and velocities.
+    integrator.setRandomNumberSeed(seed)
 
     platform = openmm.Platform.getPlatformByName(platform_name)
     properties = {}
@@ -280,16 +301,16 @@ def main():
 
     results = []
     for replica in range(1, args.replicas + 1):
-        seed = None if args.seed is None else args.seed + replica
+        seed = replica_seed(args.seed, replica)
         simulation, ligand, protein = build_simulation(
             args.prmtop, args.inpcrd, args.ligand, args.platform,
             args.device_index, args.temperature, args.timestep,
-            args.friction, args.cutoff)
+            args.friction, args.cutoff, seed)
 
         if args.minimize:
             simulation.minimizeEnergy(maxIterations=args.minimize_steps)
         simulation.context.setVelocitiesToTemperature(
-            args.temperature * unit.kelvin, seed if seed is not None else 0)
+            args.temperature * unit.kelvin, seed)
         if args.equilibrate:
             # Force is still zero here, so this block is unbiased.
             simulation.step(args.equilibrate)
@@ -317,20 +338,21 @@ def main():
 
         if result["dissociated"]:
             exit_ns = result["exit_step"] * args.timestep / 1000.0
-            print("replica %d: EGRESS at %.3f ns (%d steps), "
+            print("replica %d (seed %d): EGRESS at %.3f ns (%d steps), "
                   "%d direction changes, %.0f s wall"
-                  % (replica, exit_ns, result["exit_step"],
+                  % (replica, seed, exit_ns, result["exit_step"],
                      result["direction_changes"], elapsed))
         else:
             exit_ns = None
-            print("replica %d: no egress within %d steps (%.3f ns), "
+            print("replica %d (seed %d): no egress within %d steps (%.3f ns), "
                   "%d direction changes, %.0f s wall"
-                  % (replica, args.max_steps,
+                  % (replica, seed, args.max_steps,
                      args.max_steps * args.timestep / 1000.0,
                      result["direction_changes"], elapsed))
         sys.stdout.flush()
 
         result["replica"] = replica
+        result["seed"] = seed
         result["exit_ns"] = exit_ns
         results.append(result)
 
@@ -342,13 +364,16 @@ def main():
         summary.write("# ligand %s, force %.2f kcal/mol/A, "
                       "dissociation %.1f A\n"
                       % (args.ligand, args.force, args.dissociation))
-        summary.write("# replica\tdissociated\texit_ns\tdirection_changes\n")
+        # The seed is appended rather than inserted: the first four columns
+        # are what existing analysis scripts index by position.
+        summary.write("# replica\tdissociated\texit_ns\tdirection_changes"
+                      "\tseed\n")
         for r in results:
-            summary.write("%d\t%s\t%s\t%d\n"
+            summary.write("%d\t%s\t%s\t%d\t%d\n"
                           % (r["replica"], r["dissociated"],
                              "%.4f" % r["exit_ns"] if r["exit_ns"] is not None
                              else "NA",
-                             r["direction_changes"]))
+                             r["direction_changes"], r["seed"]))
         if exit_times:
             summary.write("# egress %d/%d, mean %.3f ns, median %.3f ns\n"
                           % (len(exit_times), len(results),
