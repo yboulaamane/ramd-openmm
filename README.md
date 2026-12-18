@@ -1,19 +1,18 @@
 <p align="center">
-  <img src="assets/banner.svg" width="820" alt="ramd-openmm — a ligand takes a randomly redirected path out of a buried binding site">
+  <img src="assets/banner.svg" width="820" alt="ramd-openmm: a ligand takes a randomly redirected path out of a buried binding site">
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence">
   <img src="https://img.shields.io/badge/OpenMM-8.2%20%7C%208.5-0a7bbb" alt="OpenMM 8.2 or 8.5">
-  <img src="https://img.shields.io/badge/tests-19%20passing-3fb950" alt="19 tests passing">
 </p>
 
-A constant force in a random direction pushes the ligand's centre of mass. If
-it stops making progress the direction is redrawn, so the ligand finds its own
-way out instead of being pulled along a route you picked. Exit times over many
-replicas give a residence-time estimate.
+A force of fixed magnitude and random direction is applied to the ligand's
+centre of mass. The direction is redrawn whenever the ligand stops making
+progress, so the exit route is not specified in advance. Exit times from many
+replicas give a residence time estimate.
 
-Two files. No install, no package.
+Two files, `ramd.py` and `ramdRunner`. There is no install step.
 
 ## Run
 
@@ -26,18 +25,18 @@ ramd-openmm/ramdRunner complex.prmtop equilibrated.rst7 \
     -l LIG -f 10.0 -d 8.0 -m 5000000 --seed 14001 -p CUDA -o run1
 ```
 
-Needs OpenMM, NumPy and MDTraj. Keep `ramd.py` next to `ramdRunner`.
+Requires OpenMM, NumPy and MDTraj. Keep `ramd.py` next to `ramdRunner`.
 
-Run many seeds — one per job is the usual pattern, see
-[`examples/run_ramd.sh`](examples/run_ramd.sh).
+Most campaigns run one replica per job over many seeds. See
+[`examples/run_ramd.sh`](examples/run_ramd.sh) for a SLURM array.
 
 ## Output
 
-| file | what |
+| file | contents |
 |---|---|
 | `ramd_summary.txt` | one row per replica: dissociated, exit time, direction changes, seed |
 | `replica<N>.dcd` | the trajectory, solute atoms only by default |
-| `solute_reference.pdb` | load the DCDs against **this**, not the prmtop |
+| `solute_reference.pdb` | topology for loading those DCDs; the atom count differs from the prmtop |
 
 ```
 replica 1 (seed 14001): EGRESS at 0.354 ns (176800 steps), 3 direction changes, 107 s wall
@@ -45,12 +44,12 @@ replica 1 (seed 14001): EGRESS at 0.354 ns (176800 steps), 3 direction changes, 
 
 ## Options
 
-| flag | what | default |
+| flag | meaning | default |
 |---|---|---|
 | `-l` | ligand residue name | required |
 | `-f` | force, kcal/mol/Å | 16.0 |
 | `-d` | dissociation distance, Å | 8.0 |
-| `-m` | step ceiling | 2.5M steps (5 ns at 2 fs) |
+| `-m` | step ceiling | 2.5M (5 ns at 2 fs) |
 | `-n` | replicas | 1 |
 | `--seed` | replica *i* uses `seed + i` | drawn |
 | `--equilibrate` | unbiased steps before the force switches on | 0 |
@@ -58,42 +57,46 @@ replica 1 (seed 14001): EGRESS at 0.354 ns (176800 steps), 3 direction changes, 
 | `--r-min` | progress threshold per block, Å | 0.01 |
 | `--trajectory-drop` | residues to omit, e.g. `lipid,ions` | none |
 
-`--help` for the rest. Two guards are built in: the run is refused if `-d`
-exceeds the solvent buffer (the ligand would meet its periodic image first),
-and a blown-up system raises instead of being counted as egress.
+Run `--help` for the rest.
+
+The run is refused at startup if `-d` is larger than the solvent buffer, since
+the ligand would reach its own periodic image before the criterion could be
+met. During the run, a non-finite energy or an implausible jump in the centre
+of mass raises an error rather than being counted as egress.
 
 ## Choosing the force
 
-**The force does not transfer between environments.** Scan it for each one.
+Calibrate the force for each system. Values do not carry over between
+environments.
 
-Erythromycin leaving CYP3A4 in water needed 10 kcal/mol/Å. The same protein in
-a POPC/cholesterol bilayer, same force:
+Erythromycin dissociated from CYP3A4 in water within 10 ns at 10 kcal/mol/Å.
+The same protein in a POPC/cholesterol bilayer, at the same force, gave no
+egress at all. Scanning the membrane system:
 
 | kcal/mol/Å | 10 | 13 | 16 | 20 | 25 |
 |---|---|---|---|---|---|
 | exit time | none in 10 ns | 8.78 ns | 0.88 ns | 0.45 ns | 0.53, 0.72 ns |
 
-16 — the NAMD default — put the membrane system back in the water regime, on
-both exit time and direction changes. One protein, one ligand: read it as the
-size of the effect, not a number to copy.
+At 16, the NAMD default, exit times and direction-change counts came back
+close to the water runs. This is one protein and one ligand.
 
 ## Reproducibility
 
-One seed fixes all three sources of randomness: the directions, the initial
-velocities, and the thermostat. Without `--seed` a real one is drawn per
-replica, printed in the log and written to the summary.
+`--seed` sets the direction sequence, the initial velocities and the Langevin
+thermostat. Replica *i* uses `seed + i`. With no seed given, one is drawn per
+replica, printed in the log and written to the summary file.
 
-**GPU runs are still not bit-reproducible** — mixed precision and
-non-deterministic reductions. Compare distributions over replicas, never two
+GPU runs are not bit-reproducible in any case, because of mixed precision and
+non-deterministic reductions. Compare distributions over replicas rather than
 individual trajectories.
 
 ## Limitations
 
-- **The dissociation criterion sees amino acids only.** In a bilayer a ligand
-  can be 8 Å from the nearest protein atom and still buried in lipid. Decide
-  membrane egress from the trajectory, not from the reported exit time.
-- **Centre-of-mass motion removal is left on**, so the force on the ligand is
-  balanced across the rest of the system each step.
+- The dissociation distance is measured to amino acid atoms only. Cofactors,
+  lipids and ions are excluded, so in a bilayer a ligand 8 Å from the nearest
+  protein atom may still be inside the lipid.
+- `createSystem` leaves `removeCMMotion` on, so the net force applied to the
+  ligand is balanced across the rest of the system at every step.
 
 ## Tests
 
@@ -101,12 +104,12 @@ individual trajectories.
 pytest tests/
 ```
 
-CPU, under a second. They cover what would otherwise fail silently and still
-give plausible exit times: the force construction and the redraw rule.
+19 tests, CPU only, under a second. They cover the force construction and the
+direction-redraw rule, which can both fail without the run failing.
 
 ## Citing
 
-See [`CITATION.cff`](CITATION.cff), and the original method — Lüdemann,
-Lounnas & Wade, *J. Mol. Biol.* **303**, 797 (2000), on cytochrome P450cam.
+See [`CITATION.cff`](CITATION.cff). The method is from Lüdemann, Lounnas and
+Wade, *J. Mol. Biol.* **303**, 797 (2000).
 
 MIT licensed.

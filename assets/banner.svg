@@ -51,7 +51,7 @@
   <!-- wordmark -->
   <text class="t" x="392" y="104" font-size="44" font-weight="700" fill="var(--ink)">ramd-openmm</text>
   <text class="t" x="394" y="138" font-size="18" fill="var(--muted)">Random Acceleration Molecular Dynamics for OpenMM</text>
-  <text class="t" x="394" y="172" font-size="16" fill="var(--ink)">Push a ligand out of a buried site — without assuming the route.</text>
+  <text class="t" x="394" y="172" font-size="16" fill="var(--ink)">Ligand egress from buried binding sites.</text>
 
   <!-- legend -->
   <g class="t" font-size="13" fill="var(--muted)">
