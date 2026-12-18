@@ -1,172 +1,99 @@
-# ramdRunner: RAMD ligand egress on OpenMM
+<p align="center">
+  <img src="assets/banner.svg" width="820" alt="ramd-openmm — a ligand takes a randomly redirected path out of a buried binding site">
+</p>
 
-`ramdRunner` runs Random Acceleration Molecular Dynamics (RAMD) to drive a
-ligand out of a buried binding site, for systems where ligand-selective
-boosting (LiGaMD) does not produce dissociation. A randomly oriented force
-acts on the ligand's centre of mass. If the ligand moves less than `--r-min`
-over a block of `--ramd-steps`, the direction is redrawn. The replica stops
-when the ligand is `--dissociation` Å from the protein, or at `--max-steps`.
+<p align="center">
+  <img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence">
+  <img src="https://img.shields.io/badge/OpenMM-8.2%20%7C%208.5-0a7bbb" alt="OpenMM 8.2 or 8.5">
+  <img src="https://img.shields.io/badge/tests-19%20passing-3fb950" alt="19 tests passing">
+</p>
 
-Each replica is an independent trajectory. The distribution of exit times over
-many replicas is the basis of a tau-RAMD residence-time estimate. The exit
-routes show the egress channels.
+A constant force in a random direction pushes the ligand's centre of mass. If
+it stops making progress the direction is redrawn, so the ligand finds its own
+way out instead of being pulled along a route you picked. Exit times over many
+replicas give a residence-time estimate.
 
-Two files: the RAMD force and driver are in `ramd.py` (`add_ramd_force`,
-`RAMDSimulation`), and the command-line runner is `ramdRunner`. The LiGaMD /
-GaMD code lives separately in
-[ligamd-openmm](https://github.com/yboulaamane/ligamd-openmm).
+Two files. No install, no package.
 
-## Requirements
-
-OpenMM (tested with 8.2 and 8.5, CUDA platform), numpy and mdtraj. Keep `ramd.py`
-next to `ramdRunner`: Python puts the script's folder on the import path, so
-`python /path/to/ramdRunner ...` works from any directory.
-
-## Usage
-
-```
-usage: ramdRunner [-h] -l LIGAND [-f FORCE] [-n REPLICAS] [-m MAX_STEPS]
-                  [--ramd-steps RAMD_STEPS] [--r-min R_MIN] [-d DISSOCIATION]
-                  [-p PLATFORM] [--device-index DEVICE_INDEX] [-o OUTPUT]
-                  [--no-minimize] [--minimize-steps MINIMIZE_STEPS]
-                  [--equilibrate EQUILIBRATE] [--seed SEED]
-                  [--temperature TEMPERATURE] [--timestep TIMESTEP]
-                  [--friction FRICTION] [--cutoff CUTOFF] [--full-system]
-                  [--trajectory-drop TRAJ_DROP]
-                  [--trajectory-interval TRAJ_INTERVAL]
-                  PRMTOP INPCRD
-
-positional arguments:
-  PRMTOP                Amber topology file.
-  INPCRD                Amber coordinate file.
-
-options:
-  -l, --ligand          Residue name of the ligand, e.g. 'ERY'.
-  -f, --force           RAMD force magnitude in kcal/mol/Angstrom. Default
-                        16.0, following NAMD. Run several magnitudes to
-                        confirm the egress route is not an artefact of the
-                        applied force.
-  -n, --replicas        Number of independent RAMD replicas.
-  -m, --max-steps       Step ceiling per replica (default 5 ns).
-  --ramd-steps          Steps per RAMD block between evaluations.
-  --r-min               Minimum COM displacement per block, in Angstroms,
-                        below which the force direction is redrawn.
-                        Default 0.01.
-  -d, --dissociation    Ligand-protein separation in Angstroms at which the
-                        ligand is counted as dissociated. Must be smaller
-                        than the solvent buffer, or the ligand meets its own
-                        periodic image before the criterion can be met.
-  -p, --platform        OpenMM platform.
-  --device-index        CUDA device index.
-  -o, --output          Output directory.
-  --no-minimize         Skip energy minimisation (on by default: applying the
-                        RAMD force to an unrelaxed structure destabilises the
-                        system).
-  --minimize-steps      Cap on minimisation iterations.
-  --equilibrate         Unbiased equilibration steps before RAMD.
-  --seed                Base random seed.
-  --temperature         Temperature in kelvin.
-  --timestep            Timestep in picoseconds.
-  --friction            Langevin friction in inverse picoseconds.
-  --cutoff              Nonbonded cutoff in nanometers.
-  --full-system         Write every atom to the trajectory, water included.
-                        By default only solute atoms are written.
-  --trajectory-drop     Further residue names to leave out of the
-                        trajectory, comma separated. `lipid` and `ions`
-                        expand to the standard sets. In a bilayer the lipids
-                        are not solvent by the default rule, so they are
-                        written unless dropped here.
-  --trajectory-interval Steps between trajectory frames.
-```
-
-## Example
-
-One replica per job, as used for the CYP3A4 ligand-egress campaigns. With a
-2 fs timestep, this is 1 ns of unbiased equilibration, then up to 10 ns of
-RAMD at 10 kcal/mol/Å, with a frame every 1 ps:
+## Run
 
 ```bash
-python ramdRunner system.prmtop system_equil.rst7 \
-    -l LIG -f 10.0 -n 1 -m 5000000 -d 8.0 \
-    --equilibrate 500000 --seed 11001 \
-    --trajectory-interval 500 -p CUDA -o ramd_out
+git clone https://github.com/yboulaamane/ramd-openmm
 ```
 
-Run many seeds, e.g. as a SLURM array with `--seed $((11000 + SLURM_ARRAY_TASK_ID))`.
+```bash
+ramd-openmm/ramdRunner complex.prmtop equilibrated.rst7 \
+    -l LIG -f 10.0 -d 8.0 -m 5000000 --seed 14001 -p CUDA -o run1
+```
 
-## Outputs (in `-o`)
+Needs OpenMM, NumPy and MDTraj. Keep `ramd.py` next to `ramdRunner`.
 
-- `ramd_summary.txt`: one row per replica (dissociated, exit time in ns,
-  number of direction changes), plus the egress count, mean and median.
-- `replica<N>.dcd`: trajectory of the RAMD stage. By default it holds solute
-  atoms only.
-- `solute_reference.pdb`: topology and reference coordinates for loading the
-  solute-only DCDs (not written with `--full-system`).
+Run many seeds — one per job is the usual pattern, see
+[`examples/run_ramd.sh`](examples/run_ramd.sh).
 
-The log prints one line per replica, for example
-`replica 1: EGRESS at 0.354 ns (176800 steps), 3 direction changes, 107 s wall`.
+## Output
+
+| file | what |
+|---|---|
+| `ramd_summary.txt` | one row per replica: dissociated, exit time, direction changes, seed |
+| `replica<N>.dcd` | the trajectory, solute atoms only by default |
+| `solute_reference.pdb` | load the DCDs against **this**, not the prmtop |
+
+```
+replica 1 (seed 14001): EGRESS at 0.354 ns (176800 steps), 3 direction changes, 107 s wall
+```
+
+## Options
+
+| flag | what | default |
+|---|---|---|
+| `-l` | ligand residue name | required |
+| `-f` | force, kcal/mol/Å | 16.0 |
+| `-d` | dissociation distance, Å | 8.0 |
+| `-m` | step ceiling | 2.5M steps (5 ns at 2 fs) |
+| `-n` | replicas | 1 |
+| `--seed` | replica *i* uses `seed + i` | drawn |
+| `--equilibrate` | unbiased steps before the force switches on | 0 |
+| `--ramd-steps` | steps between checks | 50 |
+| `--r-min` | progress threshold per block, Å | 0.01 |
+| `--trajectory-drop` | residues to omit, e.g. `lipid,ions` | none |
+
+`--help` for the rest. Two guards are built in: the run is refused if `-d`
+exceeds the solvent buffer (the ligand would meet its periodic image first),
+and a blown-up system raises instead of being counted as egress.
 
 ## Choosing the force
 
-**The force does not transfer between environments.** It has to be calibrated
-for each one, by scanning until exit times fall in a usable range.
+**The force does not transfer between environments.** Scan it for each one.
 
-In the CYP3A4 work this code was written for, erythromycin in water left
-reliably within 10 ns at 10 kcal/mol/Å. Rebuilding the same protein in a
-POPC/cholesterol bilayer and keeping that force gave **no egress at all**.
-Scanning the membrane system:
+Erythromycin leaving CYP3A4 in water needed 10 kcal/mol/Å. The same protein in
+a POPC/cholesterol bilayer, same force:
 
-| force (kcal/mol/Å) | exit time |
-|---|---|
-| 10 | no egress in 10 ns |
-| 13 | 8.78 ns |
-| 16 | 0.88 ns |
-| 20 | 0.45 ns |
-| 25 | 0.53, 0.72 ns |
+| kcal/mol/Å | 10 | 13 | 16 | 20 | 25 |
+|---|---|---|---|---|---|
+| exit time | none in 10 ns | 8.78 ns | 0.88 ns | 0.45 ns | 0.53, 0.72 ns |
 
-16 kcal/mol/Å — the NAMD default — reproduced the water regime on both exit
-time and the number of direction changes. These numbers are one protein and
-one ligand, and are offered as an illustration of the size of the effect, not
-as a recommendation to transfer.
+16 — the NAMD default — put the membrane system back in the water regime, on
+both exit time and direction changes. One protein, one ligand: read it as the
+size of the effect, not a number to copy.
 
 ## Reproducibility
 
-Pass `--seed`; replica *i* uses `seed + i`. One seed fixes all three sources
-of randomness in a replica: the RAMD direction sequence, the initial
-velocities, and the Langevin thermostat. Without `--seed` a real seed is drawn
-per replica rather than falling back on a default, and either way the seed is
-printed in the log and written to `ramd_summary.txt`, so a replica can be
-identified after the fact.
+One seed fixes all three sources of randomness: the directions, the initial
+velocities, and the thermostat. Without `--seed` a real one is drawn per
+replica, printed in the log and written to the summary.
 
-Seeding all three matters because OpenMM's own defaults pull in opposite
-directions. A seed of 0 is taken literally by
-`Context.setVelocitiesToTemperature`, so an unseeded run would start every
-replica from identical velocities; an integrator left at seed 0 instead draws
-a fresh one per `Context`, so its thermostat noise would differ between two
-runs that agreed on everything else.
+**GPU runs are still not bit-reproducible** — mixed precision and
+non-deterministic reductions. Compare distributions over replicas, never two
+individual trajectories.
 
-This still does **not** make a GPU run bit-reproducible: mixed precision and
-non-deterministic reductions remain. Two runs at matched force and seed gave
-0.53 and 0.72 ns, 35% apart — though that pair was measured before the
-integrator was seeded, so it conflates thermostat and GPU non-determinism and
-should be read as an upper bound on the latter. Either way, treat
-single-replica differences of that size as uninterpretable and compare
-distributions over many replicas rather than individual trajectories.
+## Limitations
 
-## Known limitations
-
-**The dissociation criterion sees amino acids only.** Cofactors, lipids and
-ions are not part of the receptor selection, so a ligand can satisfy
-`--dissociation` while still buried — in a bilayer it may be 8 Å from the
-nearest protein atom and well inside the lipid. For membrane systems, decide
-egress from the trajectory with a criterion of your own rather than from the
-exit time this reports.
-
-**Centre-of-mass motion removal is left on.** `createSystem` adds a
-`CMMotionRemover` by default, so the net force applied to the ligand is
-balanced across the rest of the system each step. This is what keeps the box
-from accelerating, and over a solvated system the per-atom correction is
-negligible, but the ligand is not being pushed in isolation.
+- **The dissociation criterion sees amino acids only.** In a bilayer a ligand
+  can be 8 Å from the nearest protein atom and still buried in lipid. Decide
+  membrane egress from the trajectory, not from the reported exit time.
+- **Centre-of-mass motion removal is left on**, so the force on the ligand is
+  balanced across the rest of the system each step.
 
 ## Tests
 
@@ -174,17 +101,12 @@ negligible, but the ligand is not being pushed in isolation.
 pytest tests/
 ```
 
-CPU only, no GPU, no topology files, under a second. They cover the two things
-that can go wrong silently and still produce plausible exit times: the force
-construction (magnitude, mass-weighted distribution, energy, unit conversion)
-and the direction-redraw rule. A unit slip or a redraw rule that stopped
-firing would both change every residence time without the run ever failing.
+CPU, under a second. They cover what would otherwise fail silently and still
+give plausible exit times: the force construction and the redraw rule.
 
 ## Citing
 
-See `CITATION.cff`. Please also cite the original method: Lüdemann, Lounnas &
-Wade, *J. Mol. Biol.* **303**, 797 (2000), developed on cytochrome P450cam.
+See [`CITATION.cff`](CITATION.cff), and the original method — Lüdemann,
+Lounnas & Wade, *J. Mol. Biol.* **303**, 797 (2000), on cytochrome P450cam.
 
-## Licence
-
-MIT. See `LICENSE`.
+MIT licensed.
