@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" width="820" alt="ramd-openmm: a ligand takes a randomly redirected path out of a buried binding site">
+  <img src="assets/banner.svg" width="420" alt="ramd-openmm">
 </p>
 
 <p align="center">
